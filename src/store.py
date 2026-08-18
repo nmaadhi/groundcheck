@@ -126,7 +126,8 @@ if __name__ == "__main__":
     print("Search demo")
     print("=" * 60)
 
-    for q in ["what is gradient descent", "how do you prevent overfitting"]:
+    for q in ["what is the minimum attendance requirement",
+              "what are the mess timings"]:
         print(f"\nQUERY: {q}")
         for i, hit in enumerate(search(q, k=3), 1):
             preview = hit["text"][:120].replace("\n", " ")

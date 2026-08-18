@@ -3,6 +3,7 @@
 import os
 import time
 from dataclasses import dataclass
+
 from dotenv import load_dotenv
 from groq import Groq
 
@@ -15,15 +16,14 @@ if not _api_key:
 client = Groq(api_key=_api_key)
 
 # Model IDs live in ONE place. A deprecation becomes a one-line fix.
-FAST_MODEL = "llama-3.1-8b-instant"      # Router, Verifier
-SMART_MODEL = "llama-3.3-70b-versatile"  # Answerer
+# Verified against client.models.list() - providers retire models without notice.
+FAST_MODEL = "openai/gpt-oss-20b"      # Router, Verifier
+SMART_MODEL = "openai/gpt-oss-120b"    # Answerer
 
 # USD per 1 million tokens (Groq pricing)
 PRICING = {
-    "llama-3.1-8b-instant":    {"input": 0.05,  "output": 0.08},
-    "llama-3.3-70b-versatile": {"input": 0.59,  "output": 0.79},
-    "openai/gpt-oss-20b":      {"input": 0.075, "output": 0.30},
-    "openai/gpt-oss-120b":     {"input": 0.15,  "output": 0.60},
+    "openai/gpt-oss-20b":  {"input": 0.075, "output": 0.30},
+    "openai/gpt-oss-120b": {"input": 0.15,  "output": 0.60},
 }
 
 USD_TO_INR = 88.0
@@ -49,9 +49,15 @@ class LLMResult:
 def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     price = PRICING.get(model)
     if price is None:
+        print(f"  WARNING: no pricing entry for '{model}' - cost reported as 0")
         return 0.0
     return (input_tokens / 1_000_000) * price["input"] + \
            (output_tokens / 1_000_000) * price["output"]
+
+
+def available_models() -> list[str]:
+    """Ask the API what this account can actually use. Docs go stale; this does not."""
+    return sorted(m.id for m in client.models.list().data)
 
 
 def call_llm(system_prompt: str,
@@ -84,9 +90,28 @@ def call_llm(system_prompt: str,
 
 
 if __name__ == "__main__":
+    print("Models available to this account:")
+    for model_id in available_models():
+        marker = ""
+        if model_id == FAST_MODEL:
+            marker = "  <- FAST_MODEL"
+        elif model_id == SMART_MODEL:
+            marker = "  <- SMART_MODEL"
+        print(f"  {model_id}{marker}")
+
+    # Fail loudly if a configured model has been retired.
+    live = set(available_models())
+    for label, model_id in [("FAST_MODEL", FAST_MODEL), ("SMART_MODEL", SMART_MODEL)]:
+        if model_id not in live:
+            print(f"\nERROR: {label} '{model_id}' is no longer available.")
+
     system = "You are a precise technical assistant. Answer in exactly two sentences."
     question = "What is retrieval augmented generation?"
 
+    # Warm-up call: absorbs DNS, TCP and TLS setup so timings below are honest.
+    call_llm("You are terse.", "Say OK.", model=FAST_MODEL)
+
+    print()
     for model in (FAST_MODEL, SMART_MODEL):
         result = call_llm(system, question, model=model)
         print("=" * 70)
