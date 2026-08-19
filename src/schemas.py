@@ -20,6 +20,7 @@ class RefusalReason(str, Enum):
     FALSE_PREMISE = "false_premise"
     OUT_OF_SCOPE = "out_of_scope"
     UNSAFE_REQUEST = "unsafe_request"
+    BLOCKED_BY_GUARDRAIL = "blocked_by_guardrail"
 
 
 class Claim(BaseModel):

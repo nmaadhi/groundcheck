@@ -29,6 +29,11 @@ class GraphState(TypedDict, total=False):
     # --- input ---
     question: str
 
+    # --- input guardrail ---
+    guard_allowed: bool
+    guard_reason: str
+    guard_detail: str
+
     # --- router output ---
     in_scope: bool
     scope_reason: str
@@ -45,6 +50,10 @@ class GraphState(TypedDict, total=False):
     unsupported_claims: list[str]   # for display and the trace
     failures: list[dict]            # claim + reason, fed back to the answerer
     verifier_notes: str
+
+    # --- output guardrail ---
+    output_safe: bool
+    output_guard_detail: str
 
     # --- control ---
     attempt: int
@@ -76,7 +85,10 @@ def trace_entry(node: str, **details) -> dict:
 
 
 def show_trace(state: GraphState) -> None:
-    """Print what happened, step by step."""
+    """Print what happened, step by step.
+
+    Read-only: never mutate the state you are displaying.
+    """
     print("\n--- trace ---")
     for i, step in enumerate(state.get("trace", []), start=1):
         node = step.get("node", "?")
