@@ -1,0 +1,225 @@
+"""The multi-agent graph: Router, Retriever, Answerer, Verifier, with retry.
+
+The retry is feedback-driven: the Verifier's rejection reasons are passed
+into the next Answerer call. Without that link the Answerer has no memory
+of the previous attempt and simply reproduces the same claim.
+"""
+
+import time
+
+from langgraph.graph import END, StateGraph
+
+from src.agents import route, verify
+from src.graph_state import GraphState, new_state, show_trace, trace_entry
+from src.llm import SMART_MODEL
+from src.rag2 import SYSTEM_PROMPT, build_prompt, build_retry_prompt
+from src.schemas import Answer, RefusalReason
+from src.store import search
+from src.structured import call_structured
+
+MAX_ATTEMPTS = 2
+K_FIRST = 5
+K_RETRY = 10
+
+
+# ------------------------------------------------------------------ nodes
+
+def router_node(state: GraphState) -> dict:
+    """Decide whether these documents could answer this at all."""
+    decision, meta = route(state["question"])
+    return {
+        "in_scope": decision.in_scope,
+        "scope_reason": decision.reason,
+        "total_cost_usd": meta["cost_usd"],
+        "total_input_tokens": meta["input_tokens"],
+        "total_output_tokens": meta["output_tokens"],
+        "trace": [trace_entry("router",
+                              in_scope=decision.in_scope,
+                              topic=decision.topic or "-",
+                              ms=round(meta["latency_ms"]))],
+    }
+
+
+def retriever_node(state: GraphState) -> dict:
+    """Fetch chunks. Widens k on a retry, in case evidence was simply missing."""
+    attempt = state.get("attempt", 1)
+    k = K_FIRST if attempt == 1 else K_RETRY
+
+    start = time.perf_counter()
+    chunks = search(state["question"], k=k)
+    ms = (time.perf_counter() - start) * 1000
+
+    return {
+        "chunks": chunks,
+        "k_used": k,
+        "trace": [trace_entry("retriever",
+                              k=k,
+                              top=round(chunks[0]["similarity"], 3) if chunks else 0,
+                              ms=round(ms))],
+    }
+
+
+def answerer_node(state: GraphState) -> dict:
+    """Generate a structured answer. On a retry, includes verifier feedback."""
+    failures = state.get("failures") or []
+
+    if failures:
+        prompt = build_retry_prompt(state["question"], state["chunks"], failures)
+        mode = "retry"
+    else:
+        prompt = build_prompt(state["question"], state["chunks"])
+        mode = "first"
+
+    result = call_structured(SYSTEM_PROMPT, prompt, Answer, model=SMART_MODEL)
+    ans: Answer = result.data
+
+    return {
+        "answer": ans,
+        "total_cost_usd": result.cost_usd,
+        "total_input_tokens": result.input_tokens,
+        "total_output_tokens": result.output_tokens,
+        "trace": [trace_entry("answerer",
+                              mode=mode,
+                              answered=ans.answered,
+                              claims=len(ans.claims),
+                              ms=round(result.latency_ms))],
+    }
+
+
+def verifier_node(state: GraphState) -> dict:
+    """Check every claim against the quote it cites."""
+    ans: Answer = state["answer"]
+
+    verification, meta = verify(ans)
+    rejected = verification.unsupported()
+
+    return {
+        "verified": verification.all_supported,
+        "unsupported_claims": [v.claim_text for v in rejected],
+        # Structured feedback for the next answerer call. A bare rejection is
+        # not actionable - the reason is what tells the model what to change.
+        "failures": [
+            {"claim": v.claim_text, "reason": v.reason} for v in rejected
+        ],
+        "verifier_notes": "; ".join(v.reason for v in rejected),
+        "total_cost_usd": meta["cost_usd"],
+        "total_input_tokens": meta["input_tokens"],
+        "total_output_tokens": meta["output_tokens"],
+        "trace": [trace_entry("verifier",
+                              supported=f"{len(ans.claims) - len(rejected)}"
+                                        f"/{len(ans.claims)}",
+                              ms=round(meta["latency_ms"]))],
+    }
+
+
+def refuse_node(state: GraphState) -> dict:
+    """Build a refusal. Costs nothing - no model call."""
+    if not state.get("in_scope", True):
+        reason = RefusalReason.OUT_OF_SCOPE
+        summary = state.get("scope_reason", "This is outside the documents.")
+    else:
+        reason = RefusalReason.NOT_IN_DOCUMENTS
+        unsupported = state.get("unsupported_claims", [])
+        summary = (
+            "I could not find support in the documents for "
+            f"{len(unsupported)} part(s) of this answer, so I am not "
+            "giving one."
+        )
+
+    return {
+        "answer": Answer(answered=False, refusal_reason=reason, summary=summary),
+        "done": True,
+        "trace": [trace_entry("refuse", reason=reason.value)],
+    }
+
+
+def bump_attempt(state: GraphState) -> dict:
+    """Increment the retry counter before looping back.
+
+    Edges cannot write to state, so the increment needs its own node.
+    """
+    return {
+        "attempt": state.get("attempt", 1) + 1,
+        "trace": [trace_entry("retry", attempt=state.get("attempt", 1) + 1)],
+    }
+
+
+# ------------------------------------------------------------------ edges
+
+def after_router(state: GraphState) -> str:
+    return "retriever" if state.get("in_scope") else "refuse"
+
+
+def after_answerer(state: GraphState) -> str:
+    """If the model refused by itself, there is nothing to verify."""
+    ans: Answer = state["answer"]
+    return "verifier" if ans.answered else "end"
+
+
+def after_verifier(state: GraphState) -> str:
+    if state.get("verified"):
+        return "end"
+    if state.get("attempt", 1) >= MAX_ATTEMPTS:
+        return "refuse"
+    return "retry"
+
+
+# ------------------------------------------------------------------ graph
+
+def build_graph():
+    g = StateGraph(GraphState)
+
+    g.add_node("router", router_node)
+    g.add_node("retriever", retriever_node)
+    g.add_node("answerer", answerer_node)
+    g.add_node("verifier", verifier_node)
+    g.add_node("refuse", refuse_node)
+    g.add_node("retry", bump_attempt)
+
+    g.set_entry_point("router")
+
+    g.add_conditional_edges("router", after_router,
+                            {"retriever": "retriever", "refuse": "refuse"})
+    g.add_edge("retriever", "answerer")
+    g.add_conditional_edges("answerer", after_answerer,
+                            {"verifier": "verifier", "end": END})
+    g.add_conditional_edges("verifier", after_verifier,
+                            {"end": END, "refuse": "refuse", "retry": "retry"})
+    g.add_edge("retry", "retriever")      # the loop
+    g.add_edge("refuse", END)
+
+    return g.compile()
+
+
+GRAPH = build_graph()
+
+
+def ask(question: str) -> GraphState:
+    """Run one question through the whole graph."""
+    return GRAPH.invoke(new_state(question))
+
+
+def show(state: GraphState) -> None:
+    ans: Answer = state["answer"]
+    print(f"\nQ: {state['question']}")
+    print(f"\n{ans.render()}")
+
+    if state.get("unsupported_claims"):
+        print("\n   UNSUPPORTED:")
+        for c in state["unsupported_claims"]:
+            print(f"     - {c[:70]}")
+        print(f"   why: {state.get('verifier_notes', '')[:120]}")
+
+    show_trace(state)
+
+
+if __name__ == "__main__":
+    search("warm up")   # absorb cold-start cost before timing anything
+
+    for q in [
+        "Can students keep a refrigerator in their hostel room?",
+        "What is the weather in Chennai today?",
+        "Are students allowed to bring outside food into the mess?",
+    ]:
+        show(ask(q))
+        print("\n" + "=" * 72)

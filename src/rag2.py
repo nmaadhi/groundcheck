@@ -30,6 +30,28 @@ never establishes
 Refusing is correct behaviour, not failure. Never guess to seem helpful."""
 
 
+# Appended to the answerer prompt on a retry. Without this the answerer has no
+# memory of the previous attempt and simply reproduces the same claim.
+RETRY_GUIDANCE = """
+---
+
+IMPORTANT - YOUR PREVIOUS ATTEMPT FAILED VERIFICATION.
+
+These claims were rejected because they said more than the source text does:
+
+{failures}
+
+Rules for this attempt:
+- Do NOT repeat those claims in the same form.
+- State ONLY what the quote literally says. Do not extend a general rule to a
+  specific case the source never names.
+- If a rule mentions a category, state the category. Do not name an example
+  the source does not name.
+- If you cannot make a supportable claim, set answered=false with
+  refusal_reason=not_in_documents. Refusing is better than overreaching.
+"""
+
+
 def build_context(chunks: list[dict]) -> str:
     """Label each chunk so the citation string is unambiguous."""
     blocks = [
@@ -37,6 +59,29 @@ def build_context(chunks: list[dict]) -> str:
         for i, c in enumerate(chunks, start=1)
     ]
     return "\n\n---\n\n".join(blocks)
+
+
+def build_prompt(question: str, chunks: list[dict]) -> str:
+    """First-attempt answerer prompt."""
+    context = build_context(chunks)
+    return f"CONTEXT:\n\n{context}\n\n---\n\nQUESTION: {question}"
+
+
+def build_retry_prompt(question: str,
+                       chunks: list[dict],
+                       failures: list[dict]) -> str:
+    """Answerer prompt that includes what the Verifier rejected last time."""
+    context = build_context(chunks)
+
+    failure_lines = "\n".join(
+        f"- claim: \"{f['claim']}\"\n  rejected because: {f['reason']}"
+        for f in failures
+    )
+
+    return (
+        f"CONTEXT:\n\n{context}\n\n---\n\nQUESTION: {question}\n"
+        + RETRY_GUIDANCE.format(failures=failure_lines)
+    )
 
 
 def quote_check(answer: Answer, chunks: list[dict]) -> list[dict]:
@@ -60,11 +105,9 @@ def quote_check(answer: Answer, chunks: list[dict]) -> list[dict]:
 def answer_structured(question: str, k: int = 5, model: str = SMART_MODEL) -> dict:
     """Retrieve, then generate a validated Answer object."""
     chunks = search(question, k=k)
-    context = build_context(chunks)
+    prompt = build_prompt(question, chunks)
 
-    user_prompt = f"CONTEXT:\n\n{context}\n\n---\n\nQUESTION: {question}"
-
-    result = call_structured(SYSTEM_PROMPT, user_prompt, Answer, model=model)
+    result = call_structured(SYSTEM_PROMPT, prompt, Answer, model=model)
     ans: Answer = result.data
 
     checks = quote_check(ans, chunks)
@@ -113,7 +156,6 @@ def show(r: dict, verbose: bool = False) -> None:
 
 
 if __name__ == "__main__":
-    # Warm-up so the first timing is not inflated by connection setup.
     search("warm up")
 
     for q in [

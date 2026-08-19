@@ -114,6 +114,75 @@ class Answer(BaseModel):
         return "\n".join(lines)
 
 
+# ------------------------------------------------------------------ Router
+
+
+class ScopeDecision(BaseModel):
+    """The Router's verdict on whether a question is answerable here."""
+
+    in_scope: bool = Field(
+        ...,
+        description="True if these documents plausibly cover this topic.",
+    )
+    reason: str = Field(
+        ...,
+        description="One short sentence explaining the decision.",
+        min_length=5,
+    )
+    topic: str = Field(
+        default="",
+        description="Which document area this belongs to, if any.",
+    )
+
+
+# ---------------------------------------------------------------- Verifier
+
+
+class ClaimVerdict(BaseModel):
+    """Whether one claim is supported by its quote."""
+
+    claim_text: str = Field(..., description="The claim being judged.")
+    supported: bool = Field(
+        ...,
+        description=(
+            "True ONLY if the quote directly states this claim. "
+            "False if the claim goes beyond the quote, even by reasonable inference."
+        ),
+    )
+    reason: str = Field(
+        ...,
+        description="One sentence. If unsupported, say exactly what is missing.",
+        min_length=5,
+    )
+
+
+class Verification(BaseModel):
+    """The Verifier's full report on an answer."""
+
+    verdicts: list[ClaimVerdict] = Field(
+        ...,
+        description="One verdict per claim, in the same order.",
+    )
+    all_supported: bool = Field(
+        ...,
+        description="True only if every claim is supported.",
+    )
+
+    @model_validator(mode="after")
+    def all_supported_must_match_verdicts(self):
+        """A summary field that contradicts its own details is worse than useless."""
+        actual = all(v.supported for v in self.verdicts) if self.verdicts else False
+        if self.all_supported != actual:
+            raise ValueError(
+                f"all_supported={self.all_supported} contradicts the verdicts "
+                f"(actual: {actual})"
+            )
+        return self
+
+    def unsupported(self) -> list[ClaimVerdict]:
+        return [v for v in self.verdicts if not v.supported]
+
+
 if __name__ == "__main__":
     good = Answer(
         answered=True,
@@ -152,6 +221,17 @@ if __name__ == "__main__":
             quote="Usage of any electrical appliances is prohibited",
         )
 
+    supported_verdict = ClaimVerdict(
+        claim_text="Appliances are prohibited.",
+        supported=True,
+        reason="The quote states this directly.",
+    )
+    unsupported_verdict = ClaimVerdict(
+        claim_text="Refrigerators are prohibited.",
+        supported=False,
+        reason="The quote never mentions refrigerators.",
+    )
+
     checks = [
         ("answered with no claims",
          lambda: Answer(answered=True, summary="Yes.")),
@@ -183,6 +263,14 @@ if __name__ == "__main__":
          lambda: Claim(text="No.",
                        citation="hostel_mess_rules.pdf p.2",
                        quote="Usage of any electrical appliances is prohibited")),
+
+        ("all_supported true but a verdict is false",
+         lambda: Verification(verdicts=[supported_verdict, unsupported_verdict],
+                              all_supported=True)),
+
+        ("all_supported false but every verdict is true",
+         lambda: Verification(verdicts=[supported_verdict],
+                              all_supported=False)),
     ]
 
     passed = 0
