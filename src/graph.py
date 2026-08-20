@@ -270,9 +270,19 @@ def build_graph():
 GRAPH = build_graph()
 
 
-def ask(question: str) -> GraphState:
-    """Run one question through the whole graph."""
-    return GRAPH.invoke(new_state(question))
+def ask(question: str, record: bool = True) -> GraphState:
+    """Run one question through the whole graph.
+
+    record=False for evaluation runs. Mixing test data into telemetry
+    would corrupt every metric computed from it.
+    """
+    state = GRAPH.invoke(new_state(question))
+
+    if record:
+        from src.telemetry import record_run
+        record_run(state)
+
+    return state
 
 
 def show(state: GraphState) -> None:

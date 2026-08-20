@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 chroma_db/
 *.db
+telemetry.db

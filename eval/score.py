@@ -122,6 +122,10 @@ def print_summary(s: dict) -> None:
     print(f"\n{'=' * 72}")
     print(f"{s['label']}")
     print("=" * 72)
+    if s.get("excluded_count"):
+        print(f"  scored {s['total']} of "
+              f"{s['total'] + s['excluded_count']} questions "
+              f"({s['excluded_count']} excluded, API errors)")
     print(f"  refusal accuracy   : {s['refusal_correct']}/{s['total']} "
           f"({s['refusal_accuracy']:.0%})")
     print(f"    over-answered    : {s['over_answered']}  "
@@ -157,7 +161,11 @@ def print_failures(verdicts: list[dict], label: str) -> None:
 # ------------------------------------------------------------------ runners
 
 def run_naive(question: str) -> dict:
-    """Phase 2 system. Refusal detected by keyword - it has no boolean."""
+    """Phase 2 system. Refusal detected by keyword - it has no boolean.
+
+    Keeping the weak detection is deliberate: the comparison must reflect
+    what that system actually was, including its measurement weaknesses.
+    """
     from src.rag import answer
 
     start = time.perf_counter()
@@ -178,11 +186,14 @@ def run_naive(question: str) -> dict:
 
 
 def run_graph(question: str) -> dict:
-    """Phase 5 system. Refusal is a boolean field, not a guess."""
+    """Phase 5 system. Refusal is a boolean field, not a guess.
+
+    record=False so evaluation runs do not pollute production telemetry.
+    """
     from src.graph import ask
 
     start = time.perf_counter()
-    state = ask(question)
+    state = ask(question, record=False)
     ms = (time.perf_counter() - start) * 1000
 
     ans = state["answer"]
@@ -201,8 +212,8 @@ def evaluate(runner, label: str, questions: list[dict],
     """Run every question. Infrastructure failures are retried, then excluded.
 
     An API timeout is not a system decision. Scoring it as a refusal turns
-    network noise into an apparent behaviour change - my scores moved 9
-    points between runs purely from connection errors.
+    network noise into an apparent behaviour change - scores moved 9 points
+    between identical runs before this was fixed.
     """
     verdicts = []
     excluded = []
@@ -242,6 +253,8 @@ def evaluate(runner, label: str, questions: list[dict],
     summary["excluded"] = excluded
     summary["excluded_count"] = len(excluded)
     return verdicts, summary
+
+
 if __name__ == "__main__":
     import sys
 
