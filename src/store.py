@@ -7,7 +7,7 @@ import chromadb
 from sentence_transformers import SentenceTransformer
 
 from src.chunk import Chunk, chunk_pages
-from src.ingest import load_all
+from src.ingest import load_all, load_pdf
 
 EMBED_MODEL = "all-MiniLM-L6-v2"
 DB_PATH = "chroma_db"
@@ -17,7 +17,11 @@ _model = None
 
 
 def get_model() -> SentenceTransformer:
-    """Load the embedding model once and reuse it."""
+    """Load the embedding model once and reuse it.
+
+    Lazy: anything importing this module would otherwise pay a few seconds
+    and 200MB of RAM even if it never embeds anything.
+    """
     global _model
     if _model is None:
         print(f"Loading embedding model {EMBED_MODEL}...")
@@ -40,7 +44,10 @@ def get_collection(reset: bool = False):
     client = chromadb.PersistentClient(path=DB_PATH)
     return client.get_or_create_collection(
         name=COLLECTION,
-        metadata={"hnsw:space": "cosine"},   # cosine, not the default L2
+        # Chroma defaults to L2. Sentence-transformer embeddings are built
+        # for cosine, and the wrong metric fails silently - no error, just
+        # quietly worse rankings.
+        metadata={"hnsw:space": "cosine"},
     )
 
 
@@ -88,18 +95,99 @@ def search(query: str, k: int = 5, source: str | None = None) -> list[dict]:
             "citation": meta["citation"],
             "source": meta["source"],
             "page": meta["page"],
-            "similarity": 1 - dist,      # Chroma returns distance, not similarity
+            # Chroma returns distance (lower is better). Humans reason about
+            # similarity (higher is better). Convert at the boundary so no
+            # downstream code has to remember which direction is good.
+            "similarity": 1 - dist,
         })
     return hits
 
 
+# --------------------------------------------------- document management
+
+def list_sources() -> list[dict]:
+    """Which documents are indexed, and how many chunks each contributed."""
+    collection = get_collection()
+    data = collection.get(include=["metadatas"])
+
+    counts: dict[str, int] = {}
+    for meta in data["metadatas"]:
+        counts[meta["source"]] = counts.get(meta["source"], 0) + 1
+
+    return [{"source": s, "chunks": n} for s, n in sorted(counts.items())]
+
+
+def sample_text(source: str, chars: int = 220) -> str:
+    """A short excerpt from one document.
+
+    Used to describe the corpus to the Router. A filename is a label someone
+    chose; the opening text is what the document actually is.
+    """
+    collection = get_collection()
+    data = collection.get(where={"source": source}, limit=1,
+                          include=["documents"])
+    docs = data.get("documents") or []
+    return docs[0][:chars].replace("\n", " ") if docs else ""
+
+
+def add_document(path: Path) -> dict:
+    """Index one PDF without touching the rest of the collection.
+
+    Uses upsert rather than add, so re-uploading the same file replaces its
+    chunks instead of duplicating them. That works because chunk IDs are
+    deterministic per document - source::pN::cM - a decision made in Phase 1
+    for a different reason.
+    """
+    pages = load_pdf(path, verbose=False)
+    if not pages:
+        raise ValueError("no extractable text - the PDF may be scanned")
+
+    chunks = chunk_pages(pages)
+    if not chunks:
+        raise ValueError("no usable chunks after splitting")
+
+    collection = get_collection()
+    vectors = embed([c.text for c in chunks])
+
+    collection.upsert(
+        ids=[c.id for c in chunks],
+        documents=[c.text for c in chunks],
+        embeddings=vectors,
+        metadatas=[
+            {"source": c.source, "page": c.page_number, "citation": c.citation}
+            for c in chunks
+        ],
+    )
+
+    return {
+        "source": path.name,
+        "pages": len(pages),
+        "chunks": len(chunks),
+        "characters": sum(len(p.text) for p in pages),
+    }
+
+
+def remove_document(source: str) -> int:
+    """Delete every chunk belonging to one document. Returns how many.
+
+    Fetches IDs first rather than deleting by where clause, so the count can
+    be reported - a silent delete leaves the user guessing.
+    """
+    collection = get_collection()
+    existing = collection.get(where={"source": source}, include=[])
+    ids = existing.get("ids", [])
+    if ids:
+        collection.delete(ids=ids)
+    return len(ids)
+
+
 if __name__ == "__main__":
-    # --- Demo 1: what embeddings actually do ---
+    import numpy as np
+
     print("=" * 60)
     print("Embedding demo: same meaning, different words")
     print("=" * 60)
 
-    import numpy as np
     samples = [
         "minimum attendance of 75 percent is required",
         "how many classes am I allowed to miss?",
@@ -112,7 +200,6 @@ if __name__ == "__main__":
     print(f"\n  A vs B (related)   : {vecs[0] @ vecs[1]:.3f}")
     print(f"  A vs C (unrelated) : {vecs[0] @ vecs[2]:.3f}")
 
-    # --- Build the index ---
     print("\n" + "=" * 60)
     print("Indexing corpus")
     print("=" * 60)
@@ -121,7 +208,6 @@ if __name__ == "__main__":
     chunks = chunk_pages(pages)
     index_chunks(chunks, reset=True)
 
-    # --- Demo 2: search it ---
     print("\n" + "=" * 60)
     print("Search demo")
     print("=" * 60)

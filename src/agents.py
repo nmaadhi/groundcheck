@@ -14,29 +14,53 @@ VERIFIER_MODEL = FAST_MODEL      # switch to SMART_MODEL if the small one fails
 
 # ---------------------------------------------------------------- Router
 
-ROUTER_SYSTEM = """You decide whether a question can be answered from a \
+ROUTER_TEMPLATE = """You decide whether a question can be answered from a \
 specific set of documents. You do NOT answer the question.
 
-The available documents cover:
-- Hostel and mess rules (accommodation, meals, visitors, appliances, discipline)
-- A football tournament rulebook (squads, matches, penalties, officials)
-- An event rulebook (registration, rounds, judging, timelines)
+The available documents are:
 
-Set in_scope to TRUE only if the question is about one of these topics.
+{catalogue}
 
-Set in_scope to FALSE if the question is about:
-- Anything outside these topics (fees, admissions, staff, weather, general knowledge)
-- A topic that sounds similar but is a different domain
+Set in_scope to TRUE only if the question is about the subject matter of one \
+of these documents.
+
+Set in_scope to FALSE if the question is about anything else - including \
+topics that sound similar but belong to a different domain.
 
 Be strict. A question using similar vocabulary is NOT the same as a question \
-about the same subject. "Penalty for a curfew violation" is about hostel \
-discipline, not football penalties."""
+about the same subject. A question about a curfew penalty is about discipline, \
+not about penalties in a sport.
+
+If no documents are listed, set in_scope to FALSE and say the library is empty."""
+
+
+def build_router_prompt() -> str:
+    """Describe the indexed corpus to the Router.
+
+    This used to be a hardcoded list of topics, which was fine while the
+    documents were fixed at build time. Once users can upload their own, a
+    hardcoded scope means the Router rejects the very documents it was just
+    given. The description has to come from what is actually indexed.
+    """
+    from src.store import list_sources, sample_text
+
+    sources = list_sources()
+    if not sources:
+        return ROUTER_TEMPLATE.format(catalogue="(no documents indexed)")
+
+    lines = []
+    for s in sources:
+        excerpt = sample_text(s["source"])
+        lines.append(f'- "{s["source"]}" ({s["chunks"]} sections)\n'
+                     f'  opening text: {excerpt}...')
+
+    return ROUTER_TEMPLATE.format(catalogue="\n".join(lines))
 
 
 def route(question: str) -> tuple[ScopeDecision, dict]:
     """Cheap scope check before any retrieval happens."""
     result = call_structured(
-        ROUTER_SYSTEM,
+        build_router_prompt(),
         f"QUESTION: {question}",
         ScopeDecision,
         model=ROUTER_MODEL,
@@ -143,8 +167,9 @@ def verify(answer: Answer, model: str = VERIFIER_MODEL) -> tuple[Verification, d
 
 if __name__ == "__main__":
     print("=" * 72)
-    print("ROUTER")
+    print("ROUTER - prompt built from the indexed corpus")
     print("=" * 72)
+    print(build_router_prompt()[:600] + "...\n")
 
     for q in [
         "Can students keep a refrigerator in their hostel room?",
@@ -184,42 +209,33 @@ if __name__ == "__main__":
     MESS_QUOTE = "Mess charges are levied on a monthly basis only, not on a daily basis"
 
     bench = [
-        # --- should be SUPPORTED (rewording, no new specifics) ---
         ("exact restatement",
          "Electrical appliances are prohibited in hostels.",
-         APPLIANCE_QUOTE,
-         True),
+         APPLIANCE_QUOTE, True),
 
         ("faithful paraphrase with implied subject",
          "Students are not allowed to bring outside food into the mess.",
-         FOOD_QUOTE,
-         True),
+         FOOD_QUOTE, True),
 
         ("implied subject only",
          "Electrical appliances may not be used by students in hostels.",
-         APPLIANCE_QUOTE,
-         True),
+         APPLIANCE_QUOTE, True),
 
         ("reworded restatement",
          "Mess charges are levied monthly, not daily.",
-         MESS_QUOTE,
-         True),
+         MESS_QUOTE, True),
 
-        # --- should be UNSUPPORTED (new specifics introduced) ---
         ("category inference (the refrigerator case)",
          "Students are not allowed to keep a refrigerator in their hostel room.",
-         APPLIANCE_QUOTE,
-         False),
+         APPLIANCE_QUOTE, False),
 
         ("invented detail",
          "Mess charges are billed monthly and refunds are given for absences.",
-         MESS_QUOTE,
-         False),
+         MESS_QUOTE, False),
 
         ("invented number",
          "Outside food is not allowed and carries a fine of 500 rupees.",
-         FOOD_QUOTE,
-         False),
+         FOOD_QUOTE, False),
     ]
 
     print("\n" + "=" * 72)

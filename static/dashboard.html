@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GroundCheck &middot; Metrics</title>
+
+<!-- Typefaces. If you change these, update --sans and --mono in
+     static/assets/style.css to match. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/dashboard.css">
+</head>
+<body>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="wordmark">ground<span>check</span></div>
+    <div class="tagline">What it costs, how long it takes, and why it declines</div>
+    <a href="/">ask</a>
+    <a href="/docs">api</a>
+  </div>
+</header>
+
+<main class="shell">
+
+  <div class="dash-empty" id="empty" hidden>
+    <p>No runs recorded yet.</p>
+    <p class="dash-empty-hint">Ask a few questions and this page fills in.</p>
+  </div>
+
+  <div id="dash" hidden>
+
+    <section class="headline" id="headline"></section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Latency</h2>
+        <span class="panel-note">Percentiles, because the average hides the tail</span>
+      </div>
+      <div class="lat-grid" id="latency"></div>
+      <p class="insight" id="latency-insight"></p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Cost by path</h2>
+        <span class="panel-note">How far a question travels decides what it costs</span>
+      </div>
+      <div class="bars" id="paths"></div>
+      <p class="insight" id="path-insight"></p>
+    </section>
+
+    <div class="two-up">
+      <section class="panel">
+        <div class="panel-head"><h2>Why it declined</h2></div>
+        <div class="bars" id="refusals"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Blocked at the door</h2></div>
+        <div class="bars" id="guard"></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Where the time goes</h2>
+        <span class="panel-note">Average duration per stage</span>
+      </div>
+      <div class="bars" id="nodes"></div>
+    </section>
+
+    <section class="panel" id="retry-panel" hidden>
+      <div class="panel-head">
+        <h2>What a retry costs</h2>
+        <span class="panel-note">Answered questions only</span>
+      </div>
+      <div class="compare" id="retry"></div>
+      <p class="insight" id="retry-insight"></p>
+    </section>
+
+  </div>
+</main>
+
+<script src="/assets/dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+/* Dashboard. Inherits every token from style.css - one palette, one
+   type system, two pages. Nothing here names a font. */
+
+.headline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: var(--s5);
+}
+
+.big { background: var(--surface); padding: var(--s4) var(--s5); }
+
+.big-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.big-value {
+  font-family: var(--mono);
+  font-size: 27px;
+  font-weight: 500;
+  color: var(--ink);
+  margin-top: var(--s1);
+  line-height: 1.1;
+}
+
+.big-sub {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* ------------------------------------------------------ panels */
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: var(--s5);
+  margin-bottom: var(--s5);
+}
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s4);
+  margin-bottom: var(--s5);
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.panel-head h2 {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.panel-note { font-size: 12.5px; color: var(--muted); text-align: right; }
+
+.two-up {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s5);
+}
+
+.two-up .panel { margin-bottom: var(--s5); }
+
+/* ----------------------------------------------------- latency */
+
+.lat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: var(--s4);
+}
+
+.lat {
+  border-left: 2px solid var(--rule);
+  padding-left: var(--s3);
+}
+
+.lat.key { border-left-color: var(--verified); }
+.lat.tail { border-left-color: var(--flagged); }
+.lat.misleading { border-left-color: var(--rule); opacity: .65; }
+
+.lat-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.lat-value {
+  font-family: var(--mono);
+  font-size: 23px;
+  color: var(--ink);
+  margin-top: 2px;
+}
+
+.lat-caption { font-size: 12px; color: var(--muted); margin-top: var(--s1); }
+
+/* -------------------------------------------------------- bars */
+
+/* No charting library. A bar is a div with a width - 200KB of
+   dependency to render six rectangles is not a trade worth making. */
+
+.bar-row { margin-bottom: var(--s4); }
+.bar-row:last-child { margin-bottom: 0; }
+
+.bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--s3);
+  margin-bottom: var(--s1);
+}
+
+.bar-name {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.bar-figure {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.bar-track {
+  height: 6px;
+  background: var(--surface-2);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  background: var(--verified);
+  border-radius: 1px;
+  transition: width .5s cubic-bezier(.2,.7,.3,1);
+}
+
+.bar-fill.flagged { background: var(--flagged); }
+.bar-fill.quiet   { background: var(--pending); }
+
+/* ---------------------------------------------------- compare */
+
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s5); }
+
+.compare-cell {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: var(--s4);
+}
+
+.compare-cell.slow { border-color: var(--flagged); background: var(--flagged-t); }
+
+.compare-title {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: var(--s3);
+}
+
+.compare-line {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  padding: 3px 0;
+}
+
+.compare-line span:first-child { color: var(--muted); }
+
+/* ---------------------------------------------------- insight */
+
+/* The sentence that says what the numbers mean. A dashboard that only
+   shows figures makes the reader do the interpreting. */
+.insight {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-soft);
+  margin-top: var(--s5);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--rule-soft);
+}
+
+.insight strong { color: var(--ink); font-weight: 600; }
+
+/* ------------------------------------------------------ empty */
+
+.dash-empty {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: var(--s8) var(--s5);
+  text-align: center;
+}
+
+.dash-empty p { font-size: 16px; color: var(--ink-soft); }
+
+.dash-empty-hint {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: var(--s2);
+}
+
+@media (max-width: 720px) {
+  .two-up, .compare { grid-template-columns: 1fr; }
+}

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GroundCheck</title>
+
+<!-- Typefaces. If you change these, update --sans and --mono in
+     static/assets/style.css to match. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="wordmark">ground<span>check</span></div>
+    <div class="tagline">Answers checked against their sources before you see them</div>
+    <a href="/dashboard">metrics</a>
+    <a href="/docs">api</a>
+  </div>
+</header>
+
+<main class="shell">
+
+  <section class="ask">
+    <label class="ask-label" for="question">Ask the documents</label>
+    <div class="ask-row">
+      <input id="question" type="text" autocomplete="off"
+             placeholder="What do the rules say about&hellip;">
+      <button id="submit">Ask</button>
+    </div>
+    <div class="examples" id="examples"></div>
+  </section>
+
+  <section class="library">
+    <div class="library-head">
+      <span class="ask-label" style="margin:0">Document library</span>
+      <span class="library-count" id="library-count"></span>
+    </div>
+
+    <div class="dropzone" id="dropzone" tabindex="0" role="button"
+         aria-label="Add a PDF to the library">
+      <span class="dropzone-text">Drop a PDF here, or click to choose one</span>
+      <span class="dropzone-hint">Text-based PDFs only. Scans have nothing to read.</span>
+      <input type="file" id="file-input" accept="application/pdf" hidden>
+    </div>
+
+    <div class="doc-list" id="doc-list"></div>
+    <div class="upload-status" id="upload-status"></div>
+  </section>
+
+  <section class="pipeline" id="pipeline">
+    <div class="pipeline-head">
+      <span>Pipeline</span>
+      <span id="running-cost"></span>
+    </div>
+    <div class="stages" id="stages"></div>
+    <div class="retry-note" id="retry-note"></div>
+  </section>
+
+  <div class="error" id="error"></div>
+
+  <section class="result" id="result">
+    <div class="verdict" id="verdict">
+      <div class="verdict-tag" id="verdict-tag"></div>
+      <div class="verdict-text" id="verdict-text"></div>
+    </div>
+
+    <div id="claims-block" hidden>
+      <div class="claims-head">Evidence</div>
+      <div id="claims"></div>
+    </div>
+
+    <div class="meta" id="meta"></div>
+
+    <details class="trace">
+      <summary>Full trace</summary>
+      <div class="trace-body" id="trace"></div>
+    </details>
+  </section>
+
+</main>
+
+<script src="/assets/app.js"></script>
+</body>
+</html>
