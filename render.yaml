@@ -1,0 +1,33 @@
+# Render deployment.
+#
+# Free tier: the service sleeps after 15 minutes idle and the filesystem
+# resets on restart. Bundled PDFs survive because they are in git; uploaded
+# ones do not. Adding a persistent disk (~$1/month) fixes both.
+
+services:
+  - type: web
+    name: groundcheck
+    runtime: python
+    plan: free
+    region: singapore          # closest to India - keeps latency honest
+
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn src.api:app --host 0.0.0.0 --port $PORT
+
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false            # set in the Render dashboard, never in git
+
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+
+      # Hugging Face writes to the home directory by default, which is not
+      # writable on some hosts. Point the cache somewhere it can write.
+      - key: HF_HOME
+        value: /tmp/hf
+
+      # Suppresses a warning about symlinks that appears in every log line.
+      - key: HF_HUB_DISABLE_SYMLINKS_WARNING
+        value: "1"
+
+    healthCheckPath: /health

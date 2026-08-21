@@ -6,6 +6,7 @@ turns the project from a script into a service.
 """
 
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -18,20 +19,35 @@ from src.graph_state import new_state
 from src.metrics import (cost_by_path, guard_breakdown, latency_summary,
                          node_costs, overview, refusal_breakdown, retry_impact)
 from src.schemas import Answer
-from src.store import add_document, list_sources, remove_document, search
+from src.startup import ensure_index
+from src.store import add_document, list_sources, remove_document
 from src.telemetry import connect, record_run
-
-app = FastAPI(
-    title="GroundCheck",
-    description="Document Q&A that verifies its own answers before returning them.",
-    version="1.0.0",
-)
 
 STATIC_DIR = Path("static")
 DATA_DIR = Path("data")
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024      # 20 MB
 PDF_MAGIC = b"%PDF-"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Runs once before the server accepts traffic, and once on shutdown.
+
+    Building the index here rather than lazily means the first visitor does
+    not pay for it - the container is simply not marked ready until the
+    system can actually answer.
+    """
+    ensure_index()
+    yield
+
+
+app = FastAPI(
+    title="GroundCheck",
+    description="Document Q&A that verifies its own answers before returning them.",
+    version="1.0.0",
+    lifespan=lifespan,
+)
 
 
 # ------------------------------------------------------------------ models
@@ -92,7 +108,8 @@ def health():
     """Liveness plus corpus size, so a failed ingest is visible immediately.
 
     A health check that always returns ok only tells you the process is
-    running, which you already knew. This one does a real retrieval.
+    running, which you already knew. This one reports what is actually
+    indexed - Render uses it to decide when the container is ready.
     """
     try:
         docs = list_sources()
