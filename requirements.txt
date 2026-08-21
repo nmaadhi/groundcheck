@@ -5,8 +5,8 @@ python-dotenv
 pydantic
 pypdf
 chromadb
-sentence-transformers
 langgraph
 fastapi
 uvicorn[standard]
 python-multipart
+onnxruntime

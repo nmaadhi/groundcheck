@@ -4,36 +4,35 @@ import shutil
 from pathlib import Path
 
 import chromadb
-from sentence_transformers import SentenceTransformer
+from chromadb.utils import embedding_functions
 
 from src.chunk import Chunk, chunk_pages
 from src.ingest import load_all, load_pdf
 
-EMBED_MODEL = "all-MiniLM-L6-v2"
 DB_PATH = "chroma_db"
 COLLECTION = "groundcheck"
 
-_model = None
+_embedder = None
 
 
-def get_model() -> SentenceTransformer:
-    """Load the embedding model once and reuse it.
+def get_embedder():
+    """ONNX MiniLM, loaded lazily.
 
-    Lazy: anything importing this module would otherwise pay a few seconds
-    and 200MB of RAM even if it never embeds anything.
+    Same all-MiniLM-L6-v2 model as sentence-transformers, but running on
+    onnxruntime instead of PyTorch - roughly 40MB of memory rather than 400.
+    At query time this is one matrix multiply; shipping a full deep learning
+    framework to do it is what killed the container on a 512MB free tier.
     """
-    global _model
-    if _model is None:
-        print(f"Loading embedding model {EMBED_MODEL}...")
-        _model = SentenceTransformer(EMBED_MODEL)
-    return _model
+    global _embedder
+    if _embedder is None:
+        print("Loading ONNX embedding model (all-MiniLM-L6-v2)...")
+        _embedder = embedding_functions.ONNXMiniLM_L6_V2()
+    return _embedder
 
 
 def embed(texts: list[str]) -> list[list[float]]:
     """Turn text into vectors. Same model must be used for chunks and queries."""
-    model = get_model()
-    vectors = model.encode(texts, show_progress_bar=len(texts) > 100)
-    return vectors.tolist()
+    return get_embedder()(texts)
 
 
 def get_collection(reset: bool = False):
