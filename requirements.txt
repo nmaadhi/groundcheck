@@ -3,6 +3,8 @@ python-dotenv
 pydantic
 pypdf
 chromadb
+# chromadb 1.5.9 breaks on tokenizers 1.x (chroma-core/chroma issue 8097).
+tokenizers<1
 langgraph
 fastapi
 uvicorn[standard]
