@@ -1,5 +1,7 @@
 # GroundCheck
 
+[![CI](https://github.com/nmaadhi/groundcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/nmaadhi/groundcheck/actions/workflows/ci.yml)
+
 Document Q&A that checks its own answers before returning them. When a claim
 isn't supported by the source it cites, a separate agent catches it and the
 system either corrects itself or declines to answer.
@@ -193,11 +195,52 @@ Live version: [/dashboard](https://groundcheck-75od.onrender.com/dashboard)
 
 ---
 
+## MCP server
+
+`mcp_server.py` lets an AI app such as Claude Desktop use GroundCheck as
+tools, over the Model Context Protocol.
+
+| Tool | Does | Calls Groq |
+|---|---|---|
+| `list_documents` | Lists the indexed PDFs | No |
+| `search_documents` | Returns matching passages with citations | No |
+| `preview_document` | Shows the opening text of one PDF | No |
+| `ask_groundcheck` | Runs the full pipeline and returns verified claims | Yes |
+
+The app starts the server itself. Add this to `claude_desktop_config.json`,
+using full paths:
+
+    {
+      "mcpServers": {
+        "groundcheck": {
+          "command": "/full/path/to/groundcheck/.venv/bin/python",
+          "args": ["/full/path/to/groundcheck/mcp_server.py"]
+        }
+      }
+    }
+
+On Windows the command is `.venv\\Scripts\\python.exe`, with every backslash
+doubled. The Groq key stays in `.env` and never goes in this file.
+
+---
+
+## Tests and CI
+
+    pip install pytest
+    python -m pytest tests -v
+
+GitHub Actions runs the tests on every pull request and every push to `main`.
+They need no API key: the Groq client is replaced with a fake, while search
+runs the real embedding model on a temporary copy of the index. Answer
+quality is measured separately, by `python -m eval.score`.
+
+---
+
 ## Built with
 
 Python 3.11 · Groq (`gpt-oss-120b` answering, `gpt-oss-20b` routing and
-verifying) · LangGraph · Pydantic v2 · ChromaDB · sentence-transformers ·
-FastAPI · SQLite · vanilla HTML/CSS/JS
+verifying) · LangGraph · Pydantic v2 · ChromaDB · ONNX Runtime ·
+FastAPI · SQLite · MCP · vanilla HTML/CSS/JS
 
 No charting library on the dashboard — the bars are CSS. Adding 200KB to
 render six rectangles wasn't a trade worth making.
